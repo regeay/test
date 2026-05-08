@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>推箱子 - Sokoban</title>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Noto+Sans+SC:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-dark: #0a0a0f;
+      --bg-panel: #12121a;
+      --neon-cyan: #00fff2;
+      --neon-magenta: #ff00ff;
+      --neon-yellow: #ffff00;
+      --neon-green: #00ff88;
+      --neon-red: #ff3366;
+      --wall-color: #2a2a3a;
+      --floor-color: #1a1a24;
+      --text-dim: #666680;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Noto Sans SC', sans-serif;
+      background: var(--bg-dark);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      overflow: hidden;
+    }
+
+    /* CRT Scanline Effect */
+    body::before {
+      content: '';
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(0, 0, 0, 0.15),
+        rgba(0, 0, 0, 0.15) 1px,
+        transparent 1px,
+        transparent 2px
+      );
+      pointer-events: none;
+      z-index: 1000;
+    }
+
+    /* Background Grid */
+    body::after {
+      content: '';
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background-image: 
+        linear-gradient(rgba(0, 255, 242, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 255, 242, 0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: -1;
+    }
+
+    .game-container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+    }
+
+    h1 {
+      font-family: 'Press Start 2P', cursive;
+      font-size: 28px;
+      color: var(--neon-cyan);
+      text-shadow: 
+        0 0 10px var(--neon-cyan),
+        0 0 20px var(--neon-cyan),
+        0 0 40px var(--neon-cyan);
+      letter-spacing: 4px;
+      animation: flicker 3s infinite;
+    }
+
+    @keyframes flicker {
+      0%, 100% { opacity: 1; }
+      92% { opacity: 1; }
+      93% { opacity: 0.8; }
+      94% { opacity: 1; }
+      96% { opacity: 0.9; }
+      97% { opacity: 1; }
+    }
+
+    .header-stats {
+      display: flex;
+      gap: 32px;
+      font-family: 'Press Start 2P', cursive;
+      font-size: 12px;
+    }
+
+    .stat {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .stat-label {
+      color: var(--text-dim);
+    }
+
+    .stat-value {
+      color: var(--neon-yellow);
+      text-shadow: 0 0 8px var(--neon-yellow);
+    }
+
+    .game-board {
+      display: grid;
+      gap: 2px;
+      padding: 16px;
+      background: var(--bg-panel);
+      border: 2px solid var(--neon-cyan);
+      border-radius: 4px;
+      box-shadow: 
+        0 0 20px rgba(0, 255, 242, 0.3),
+        inset 0 0 60px rgba(0, 255, 242, 0.05);
+      position: relative;
+    }
+
+    .cell {
+      width: 40px;
+      height: 40px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      border-radius: 4px;
+      transition: all 0.15s ease;
+    }
+
+    .wall {
+      background: var(--wall-color);
+      box-shadow: inset 0 0 10px rgba(0,0,0,0.5);
+    }
+
+    .floor {
+      background: var(--floor-color);
+    }
+
+    .target {
+      background: var(--floor-color);
+      position: relative;
+    }
+
+    .target::after {
+      content: '●';
+      color: var(--neon-red);
+      font-size: 16px;
+      text-shadow: 0 0 8px var(--neon-red);
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 0.7; }
+      50% { transform: scale(1.2); opacity: 1; }
+    }
+
+    .player {
+      background: var(--floor-color);
+      position: relative;
+      z-index: 10;
+    }
+
+    .player::before {
+      content: '☺';
+      font-size: 32px;
+      color: var(--neon-cyan);
+      text-shadow: 0 0 10px var(--neon-cyan);
+      animation: playerBounce 0.5s ease-in-out infinite;
+    }
+
+    @keyframes playerBounce {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-3px); }
+    }
+
+    .box {
+      background: var(--floor-color);
+      position: relative;
+    }
+
+    .box::before {
+      content: '📦';
+      font-size: 28px;
+      filter: drop-shadow(0 0 4px var(--neon-yellow));
+      transition: all 0.2s ease;
+    }
+
+    .box.on-target {
+      background: var(--floor-color);
+    }
+
+    .box.on-target::before {
+      content: '✓';
+      color: var(--neon-green);
+      font-size: 28px;
+      text-shadow: 0 0 12px var(--neon-green);
+      animation: boxSuccess 0.3s ease;
+    }
+
+    @keyframes boxSuccess {
+      0% { transform: scale(1); }
+      50% { transform: scale(1.3); }
+      100% { transform: scale(1); }
+    }
+
+    .controls {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .btn {
+      font-family: 'Press Start 2P', cursive;
+      font-size: 10px;
+      padding: 12px 20px;
+      background: transparent;
+      border: 2px solid var(--neon-magenta);
+      color: var(--neon-magenta);
+      cursor: pointer;
+      border-radius: 4px;
+      transition: all 0.2s ease;
+      text-transform: uppercase;
+    }
+
+    .btn:hover {
+      background: var(--neon-magenta);
+      color: var(--bg-dark);
+      box-shadow: 0 0 20px var(--neon-magenta);
+    }
+
+    .btn:active {
+      transform: scale(0.95);
+    }
+
+    .keyboard-hint {
+      display: flex;
+      gap: 24px;
+      margin-top: 8px;
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    .key {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .key kbd {
+      font-family: 'Press Start 2P', cursive;
+      font-size: 9px;
+      padding: 4px 8px;
+      background: var(--bg-panel);
+      border: 1px solid var(--text-dim);
+      border-radius: 3px;
+      color: var(--neon-cyan);
+    }
+
+    .levelcomplete-modal {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(10, 10, 15, 0.95);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+      z-index: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+    }
+
+    .levelcomplete-modal.show {
+      opacity: 1;
+      pointer-events: all;
+    }
+
+    .levelcomplete-modal h2 {
+      font-family: 'Press Start 2P', cursive;
+      font-size: 24px;
+      color: var(--neon-green);
+      text-shadow: 0 0 20px var(--neon-green);
+      animation: celebratePulse 0.5s ease infinite;
+    }
+
+    @keyframes celebratePulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.1); }
+    }
+
+    .levelcomplete-modal p {
+      color: var(--text-dim);
+      font-size: 14px;
+    }
+
+    .game-moves {
+      position: absolute;
+      top: -40px;
+      right: 0;
+      font-family: 'Press Start 2P', cursive;
+      font-size: 10px;
+      color: var(--text-dim);
+    }
+
+    /* Direction arrows for mobile */
+    .mobile-controls {
+      display: none;
+      grid-template-columns: repeat(3, 50px);
+      grid-template-rows: repeat(2, 50px);
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .mobile-btn {
+      width: 50px;
+      height: 50px;
+      background: var(--bg-panel);
+      border: 2px solid var(--neon-magenta);
+      border-radius: 8px;
+      color: var(--neon-magenta);
+      font-size: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .mobile-btn:active {
+      background: var(--neon-magenta);
+      color: var(--bg-dark);
+    }
+
+    @media (max-width: 600px) {
+      h1 {
+        font-size: 18px;
+      }
+
+      .cell {
+        width: 32px;
+        height: 32px;
+      }
+
+      .keyboard-hint {
+        display: none;
+      }
+
+      .mobile-controls {
+        display: grid;
+      }
+
+      .header-stats {
+        font-size: 10px;
+        gap: 16px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="game-container">
+    <h1>推箱子</h1>
+    
+    <div class="header-stats">
+      <div class="stat">
+        <span class="stat-label">关卡</span>
+        <span class="stat-value" id="level-num">1</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">步数</span>
+        <span class="stat-value" id="moves">0</span>
+      </div>
+    </div>
+
+    <div class="game-board" id="board">
+      <div class="game-moves">MOVES: <span id="move-count">0</span></div>
+    </div>
+
+    <div class="controls">
+      <button class="btn" onclick="resetLevel()">重置 R</button>
+      <button class="btn" onclick="prevLevel()">上一关 ←</button>
+      <button class="btn" onclick="nextLevel()">下一关 →</button>
+    </div>
+
+    <div class="keyboard-hint">
+      <span class="key"><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> 移动</span>
+      <span class="key"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span>
+      <span class="key"><kbd>R</kbd> 重置</span>
+    </div>
+
+    <div class="mobile-controls">
+      <div></div>
+      <button class="mobile-btn" onclick="move(0, -1)">↑</button>
+      <div></div>
+      <button class="mobile-btn" onclick="move(-1, 0)">←</button>
+      <button class="mobile-btn" onclick="move(0, 1)">↓</button>
+      <button class="mobile-btn" onclick="move(1, 0)">→</button>
+    </div>
+  </div>
+
+  <div class="levelcomplete-modal" id="modal">
+    <h2>🎉 通关!</h2>
+    <p>本关完成, 准备进入下一关</p>
+    <button class="btn" onclick="nextLevel()">下一关</button>
+  </div>
+
+  <script>
+    // 游戏关卡数据
+    // 0: 空地, 1: 墙, 2: 玩家, 3: 箱子, 4: 目标点, 5: 箱子在目标点上
+    const levels = [
+      // Level 1 - 简单入门
+      [
+        [1,1,1,1,1,1,1],
+        [1,0,0,0,0,0,1],
+        [1,0,2,0,3,0,1],
+        [1,0,0,1,4,0,1],
+        [1,0,0,0,0,0,1],
+        [1,1,1,1,1,1,1]
+      ],
+      // Level 2 - 需要规划
+      [
+        [1,1,1,1,1,1,1],
+        [1,0,0,0,0,4,1],
+        [1,0,3,0,3,0,1],
+        [1,0,2,0,0,0,1],
+        [1,4,0,0,0,0,1],
+        [1,1,1,1,1,1,1]
+      ],
+      // Level 3 - 稍复杂
+      [
+        [1,1,1,1,1,1,1,1],
+        [1,0,0,0,0,0,0,1],
+        [1,0,4,0,3,0,4,1],
+        [1,0,0,1,0,1,0,1],
+        [1,0,2,0,3,0,0,1],
+        [1,0,0,0,0,0,0,1],
+        [1,1,1,1,1,1,1,1]
+      ],
+      // Level 4 - 经典布局
+      [
+        [1,1,1,1,1,1,1,1],
+        [1,4,0,0,1,4,0,1],
+        [1,0,0,0,0,0,0,1],
+        [1,0,3,2,0,3,0,1],
+        [1,0,0,0,0,0,0,1],
+        [1,4,0,0,1,4,0,1],
+        [1,1,1,1,1,1,1,1]
+      ],
+      // Level 5 - 有挑战
+      [
+        [1,1,1,1,1,1,1,1,1],
+        [1,0,0,0,0,0,0,0,1],
+        [1,0,4,0,0,4,0,4,1],
+        [1,0,0,3,0,0,3,0,1],
+        [1,0,0,2,0,0,0,0,1],
+        [1,0,0,3,0,0,3,0,1],
+        [1,0,0,0,0,0,0,0,1],
+        [1,1,1,1,1,1,1,1,1]
+      ]
+    ];
+
+    let currentLevel = 0;
+    let gameState = [];
+    let playerPos = {x: 0, y: 0};
+    let moves = 0;
+    let boxesOnTarget = 0;
+    let totalTargets = 0;
+
+    function initGame() {
+      loadLevel(currentLevel);
+    }
+
+    function loadLevel(levelIndex) {
+      if (levelIndex < 0) levelIndex = 0;
+      if (levelIndex >= levels.length) levelIndex = 0;
+      
+      currentLevel = levelIndex;
+      moves = 0;
+      boxesOnTarget = 0;
+      totalTargets = 0;
+      
+      // 深度复制关卡数据
+      const levelData = levels[levelIndex];
+      gameState = levelData.map(row => [...row]);
+      
+      // 找到玩家位置和目标点数量
+      for (let y = 0; y < gameState.length; y++) {
+        for (let x = 0; x < gameState[y].length; x++) {
+          if (gameState[y][x] === 2) {
+            playerPos = {x, y};
+          }
+          if (gameState[y][x] === 4 || gameState[y][x] === 5) {
+            totalTargets++;
+          }
+        }
+      }
+      
+      updateDisplay();
+      renderBoard();
+    }
+
+    function renderBoard() {
+      const board = document.getElementById('board');
+      board.innerHTML = '<div class="game-moves">MOVES: <span id="move-count">0</span></div>';
+      
+      const rows = gameState.length;
+      const cols = gameState[0].length;
+      
+      board.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+      
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const cell = document.createElement('div');
+          cell.className = 'cell';
+          
+          const val = gameState[y][x];
+          
+          switch(val) {
+            case 0: cell.classList.add('floor'); break;
+            case 1: cell.classList.add('wall'); break;
+            case 2: cell.classList.add('player'); break;
+            case 3: cell.classList.add('box'); break;
+            case 4: cell.classList.add('target'); break;
+            case 5: 
+              cell.classList.add('box', 'on-target'); 
+              break;
+            case 6: // 玩家在目标点上
+              cell.classList.add('player', 'target');
+              break;
+          }
+          
+          board.appendChild(cell);
+        }
+      }
+    }
+
+    function move(dx, dy) {
+      const newX = playerPos.x + dx;
+      const newY = playerPos.y + dy;
+      
+      // 边界检查
+      if (newY < 0 || newY >= gameState.length || newX < 0 || newX >= gameState[0].length) {
+        return;
+      }
+      
+      const targetCell = gameState[newY][newX];
+      
+      // 遇到墙
+      if (targetCell === 1) {
+        return;
+      }
+      
+      // 遇到箱子
+      if (targetCell === 3 || targetCell === 5) {
+        const boxNewX = newX + dx;
+        const boxNewY = newY + dy;
+        
+        // 箱子后面是墙或另一个箱子
+        if (boxNewY < 0 || boxNewY >= gameState.length || boxNewX < 0 || boxNewX >= gameState[0].length) {
+          return;
+        }
+        
+        const boxTargetCell = gameState[boxNewY][boxNewX];
+        
+        if (boxTargetCell === 1 || boxTargetCell === 3 || boxTargetCell === 5) {
+          return;
+        }
+        
+        // 移动箱子
+        gameState[boxNewY][boxNewX] = (boxTargetCell === 4 || boxTargetCell === 6) ? 5 : 3;
+        
+        // 更新箱子原位置
+        if (targetCell === 5) {
+          gameState[newY][newX] = 4;
+        } else {
+          gameState[newY][newX] = 0;
+        }
+      }
+      
+      // 移动玩家
+      const currentCell = gameState[playerPos.y][playerPos.x];
+      gameState[playerPos.y][playerPos.x] = (currentCell === 6) ? 4 : 0;
+      
+      // 检查玩家新位置是否有目标点
+      const wasTarget = targetCell === 4 || targetCell === 5 || targetCell === 6;
+      if (wasTarget || targetCell === 3 || targetCell === 5) {
+        // 还原原始格子状态
+        const oldCell = gameState[newY][newX];
+        if (oldCell === 4 || oldCell === 5 || oldCell === 6) {
+          gameState[newY][newX] = 6;
+        } else if (oldCell === 0 || oldCell === 3) {
+          const orig = levels[currentLevel][newY]?.[newX];
+          gameState[newY][newX] = (orig === 4 || orig === 5) ? 6 : 2;
+        }
+      } else {
+        gameState[newY][newX] = 2;
+      }
+      
+      playerPos = {x: newX, y: newY};
+      moves++;
+      
+      checkWin();
+      updateDisplay();
+      renderBoard();
+    }
+
+    function checkWin() {
+      let boxesOnTargetNow = 0;
+      
+      for (let y = 0; y < gameState.length; y++) {
+        for (let x = 0; x < gameState[y].length; x++) {
+          if (gameState[y][x] === 5) {
+            boxesOnTargetNow++;
+          }
+        }
+      }
+      
+      if (boxesOnTargetNow === totalTargets && totalTargets > 0) {
+        setTimeout(() => {
+          document.getElementById('modal').classList.add('show');
+        }, 300);
+      }
+    }
+
+    function updateDisplay() {
+      document.getElementById('level-num').textContent = currentLevel + 1;
+      document.getElementById('moves').textContent = moves;
+      document.getElementById('move-count').textContent = moves;
+    }
+
+    function resetLevel() {
+      loadLevel(currentLevel);
+    }
+
+    function nextLevel() {
+      document.getElementById('modal').classList.remove('show');
+      loadLevel(currentLevel + 1);
+    }
+
+    function prevLevel() {
+      loadLevel(currentLevel - 1);
+    }
+
+    // 键盘控制
+    document.addEventListener('keydown', (e) => {
+      switch(e.key) {
+        case 'ArrowUp':
+        case 'w':
+        case 'W':
+          e.preventDefault();
+          move(0, -1);
+          break;
+        case 'ArrowDown':
+        case 's':
+        case 'S':
+          e.preventDefault();
+          move(0, 1);
+          break;
+        case 'ArrowLeft':
+        case 'a':
+        case 'A':
+          e.preventDefault();
+          move(-1, 0);
+          break;
+        case 'ArrowRight':
+        case 'd':
+        case 'D':
+          e.preventDefault();
+          move(1, 0);
+          break;
+        case 'r':
+        case 'R':
+          e.preventDefault();
+          resetLevel();
+          break;
+        case 'ArrowLeft':
+          prevLevel();
+          break;
+        case 'ArrowRight':
+          nextLevel();
+          break;
+      }
+    });
+
+    // 初始化游戏
+    initGame();
+  </script>
+</body>
+</html>
